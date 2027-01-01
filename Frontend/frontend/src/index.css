@@ -1,3 +1,104 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --plane: 241 244 242;
+  --surface: 255 255 255;
+  --sunken: 231 236 234;
+  --line: 211 218 214;
+  --strong: 127 140 134;
+  --ink: 21 32 28;
+  --ink2: 77 91 85;
+  --bar: 21 32 28;
+  --bar-ink: 241 244 242;
+  --bar-dim: 164 178 172;
+  --accent: 11 95 115;
+  --accent-ink: 255 255 255;
+  --accent-soft: 219 235 239;
+  --note: 253 242 211;
+  --note-line: 168 116 11;
+  --note-ink: 107 71 0;
+  --good: 27 106 58;
+  --warn: 133 80 0;
+  --bad: 171 36 25;
+  --bad-soft: 251 229 226;
+  /* Chart series. Checked as a pair for colour blindness, and for contrast against --surface. */
+  --created: 200 99 42;
+  --resolved: 0 124 160;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plane: 14 20 18;
+    --surface: 22 30 27;
+    --sunken: 31 41 37;
+    --line: 46 58 53;
+    --strong: 115 131 124;
+    --ink: 229 235 232;
+    --ink2: 164 178 172;
+    --bar: 8 12 11;
+    --accent: 111 197 216;
+    --accent-ink: 5 38 46;
+    --accent-soft: 21 56 63;
+    --note: 44 36 12;
+    --note-line: 169 132 39;
+    --note-ink: 240 213 142;
+    --good: 127 209 155;
+    --warn: 241 181 98;
+    --bad: 255 147 138;
+    --bad-soft: 66 32 28;
+    --created: 224 116 60;
+    --resolved: 34 160 189;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-plane font-sans text-base text-ink antialiased;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-accent;
+  }
+  h1 {
+    @apply text-lg font-semibold;
+  }
+  h2 {
+    @apply text-base font-semibold;
+  }
+  input[type='radio'],
+  input[type='checkbox'] {
+    @apply h-4 w-4 shrink-0;
+    accent-color: rgb(var(--accent));
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded border border-strong bg-surface px-3 py-1.5 font-medium text-ink hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-accent-ink hover:bg-accent/90;
+  }
+  .btn-note {
+    @apply border-note-line bg-note-line/20 text-note-ink hover:bg-note-line/30;
+  }
+  .link {
+    @apply font-medium text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent;
+  }
+  /* 16px on phones: iOS zooms the page when a smaller input gets focus. */
+  .input {
+    @apply block w-full rounded border border-strong bg-surface px-2.5 py-1.5 text-md text-ink placeholder:text-ink2 disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ink2 sm:text-base;
+  }
+  .label {
+    @apply mb-1 block text-sm font-medium;
+  }
+  .panel {
+    @apply rounded border border-line bg-surface;
+  }
+  .num {
+    @apply font-mono text-sm tabular-nums;
+  }
+}

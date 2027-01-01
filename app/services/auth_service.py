@@ -1,101 +1,91 @@
-from app.models.database import get_database
-from app.models.user import UserInDB, UserRole
-from app.utils.security import get_password_hash, verify_password
-from typing import Optional, List
+import asyncio
+import secrets
+from datetime import UTC, datetime
+
 from bson import ObjectId
-from datetime import datetime
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from app.config import settings
+from app.models.database import get_database
+from app.models.user import UserCreate, UserInDB, UserRole
+from app.utils.security import get_password_hash, verify_password
+
+# Checked when the email is unknown, so the response time does not reveal which emails have accounts.
+_NO_ACCOUNT_HASH = get_password_hash(secrets.token_urlsafe())
+
+
+class DuplicateUser(Exception):
+    pass
+
 
 class AuthService:
-    async def create_user(self, email: str, username: str, password: str, full_name: str = None) -> UserInDB:
-        """Create a new user"""
-        db = get_database()
-        hashed_password = get_password_hash(password)
-        user_data = {
-            "email": email,
-            "username": username,
-            "hashed_password": hashed_password,
-            "full_name": full_name,
-            "role": UserRole.USER,
+    async def create_user(self, data: UserCreate, role: UserRole = UserRole.USER) -> UserInDB:
+        # The unique index settles races. It cannot see an old row stored in mixed case, so look for that first.
+        if await self.get_user_by_email(data.email):
+            raise DuplicateUser("Email already registered")
+        user = {
+            "email": data.email.lower(),
+            "username": data.username,
+            "hashed_password": await asyncio.to_thread(get_password_hash, data.password),
+            "full_name": data.full_name,
+            "role": role,
             "skills": [],
             "is_active": True,
-            "created_at": datetime.utcnow(),
-            "updated_at": None
+            "created_at": datetime.now(UTC),
+            "updated_at": None,
         }
-        
-        result = await db.users.insert_one(user_data)
-        user_data["_id"] = result.inserted_id
-        return UserInDB(**user_data)
-    
-    async def authenticate_user(self, email: str, password: str) -> Optional[UserInDB]:
-        """Authenticate user by email and password"""
-        db = get_database()
-        user_doc = await db.users.find_one({"email": email})
-        if not user_doc:
-            return None
-        
-        user = UserInDB(**user_doc)
-        if not verify_password(password, user.hashed_password):
-            return None
-        
-        return user
-    
-    async def get_user_by_email(self, email: str) -> Optional[UserInDB]:
-        """Get user by email"""
-        db = get_database()
-        user_doc = await db.users.find_one({"email": email})
-        if user_doc:
-            return UserInDB(**user_doc)
-        return None
-
-    async def get_user_by_username(self, username: str) -> Optional[UserInDB]:
-        """Get user by username"""
-        db = get_database()
-        user_doc = await db.users.find_one({"username": username})
-        if user_doc:
-            return UserInDB(**user_doc)
-        return None
-    
-    async def get_user_by_id(self, user_id: str) -> Optional[UserInDB]:
-        """Get user by ID"""
-        db = get_database()
+        if settings.demo_mode:
+            user["demo"] = True
         try:
-            user_doc = await db.users.find_one({"_id": ObjectId(user_id)})
-            if user_doc:
-                return UserInDB(**user_doc)
-        except Exception:
-            pass
-        return None
-    
-    async def update_user_role_and_skills(self, user_id: str, role: UserRole, skills: List[str] = None) -> Optional[UserInDB]:
-        """Update user role and skills (admin only)"""
-        db = get_database()
-        try:
-            update_data = {
-                "role": role,
-                "updated_at": datetime.utcnow()
-            }
-            if skills is not None:
-                update_data["skills"] = skills
-            
-            result = await db.users.update_one(
-                {"_id": ObjectId(user_id)},
-                {"$set": update_data}
-            )
-            
-            if result.modified_count:
-                return await self.get_user_by_id(user_id)
-        except Exception as e:
-            print(f"Error updating user: {e}")
-        
-        return None
-    
-    async def get_all_users(self) -> List[UserInDB]:
-        """Get all users (admin only)"""
-        db = get_database()
-        users = []
-        async for user_doc in db.users.find():
-            users.append(UserInDB(**user_doc))
-        return users
+            await get_database().users.insert_one(user)
+        except DuplicateKeyError as exc:
+            taken = "Email already registered" if "email" in exc.details["keyPattern"] else "Username already taken"
+            raise DuplicateUser(taken) from exc
+        return UserInDB(**user)
 
-# Export a singleton instance
+    async def authenticate_user(self, email: str, password: str) -> UserInDB | None:
+        user = await self.get_user_by_email(email)
+        hashed = user.hashed_password if user else _NO_ACCOUNT_HASH
+        matches = await asyncio.to_thread(verify_password, password, hashed)
+        return user if matches else None
+
+    async def get_user_by_email(self, email: str) -> UserInDB | None:
+        # Emails are stored lowercase now, but old rows kept the case they were typed in.
+        doc = await get_database().users.find_one({"email": {"$in": [email, email.lower()]}})
+        return UserInDB(**doc) if doc else None
+
+    async def get_user_by_id(self, user_id: str) -> UserInDB | None:
+        if not ObjectId.is_valid(user_id):
+            return None
+        doc = await get_database().users.find_one({"_id": ObjectId(user_id)})
+        return UserInDB(**doc) if doc else None
+
+    async def update_user(self, user_id: ObjectId, changes: dict) -> UserInDB | None:
+        doc = await get_database().users.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {**changes, "updated_at": datetime.now(UTC)}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return UserInDB(**doc) if doc else None
+
+    async def set_password(self, user: UserInDB, password: str) -> UserInDB | None:
+        """None when the password changed since `user` was read, so two requests cannot use one reset link."""
+        doc = await get_database().users.find_one_and_update(
+            {"_id": user.id, "hashed_password": user.hashed_password},
+            {
+                "$set": {
+                    "hashed_password": await asyncio.to_thread(get_password_hash, password),
+                    # Whole seconds, like the login time in a token: sessions from before this moment end.
+                    "password_changed_at": datetime.now(UTC).replace(microsecond=0),
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        return UserInDB(**doc) if doc else None
+
+    async def get_all_users(self) -> list[UserInDB]:
+        return [UserInDB(**doc) async for doc in get_database().users.find().sort("created_at", 1)]
+
+
 auth_service = AuthService()

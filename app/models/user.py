@@ -1,69 +1,90 @@
-from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, List
-from datetime import datetime
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Annotated
+
 from bson import ObjectId
+from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, StringConstraints
 
-class PyObjectId(ObjectId):
-    @classmethod
-    def __get_validators__(cls):
-        yield cls.validate
+# min_length matters: an empty skill would match every ticket during assignment.
+Skill = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 
-    @classmethod
-    def validate(cls, v, field):
-        if not ObjectId.is_valid(v):
-            raise ValueError("Invalid objectid")
-        return ObjectId(v)
 
-    @classmethod
-    def __get_pydantic_json_schema__(cls, field_schema):
-        field_schema.update(type="string")
-
-class UserRole(str, Enum):
+class UserRole(StrEnum):
     USER = "user"
     MODERATOR = "moderator"
     ADMIN = "admin"
 
+
 class UserInDB(BaseModel):
-    id: PyObjectId = Field(default_factory=PyObjectId, alias="_id")
-    email: EmailStr
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    id: ObjectId = Field(alias="_id")
+    email: str
     username: str
     hashed_password: str
-    full_name: Optional[str] = None
+    full_name: str | None = None
     role: UserRole = UserRole.USER
-    skills: List[str] = Field(default_factory=list)
+    skills: list[str] = []
     is_active: bool = True
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: Optional[datetime] = None  # Will be set on updates
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime | None = None
+    password_changed_at: datetime | None = None
+    demo: bool = False
 
-    class Config:
-        allow_population_by_field_name = True
-        arbitrary_types_allowed = True
-        json_encoders = {ObjectId: str}
+
+Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
+
 
 class UserCreate(BaseModel):
     email: EmailStr
-    username: str
-    password: str  # plain password here, remember to hash before saving!
-    full_name: Optional[str] = None
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)]
+    password: Password
+    full_name: str | None = Field(None, max_length=100)
+
 
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
 
-class UserResponse(BaseModel):
-    id: str
-    email: str
-    username: str
-    full_name: Optional[str]
-    role: str
-    skills: List[str]
-    is_active: bool
-    created_at: datetime
-    updated_at: Optional[datetime] = None  
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: Password
+
+
+class PasswordForgotten(BaseModel):
+    email: EmailStr
+
+
+class PasswordReset(BaseModel):
+    token: str
+    new_password: Password
+
+
+class DemoLogin(BaseModel):
+    role: UserRole
+
 
 class UserUpdate(BaseModel):
-    user_id: str
-    role: UserRole
-    skills: List[str] = Field(default_factory=list)
+    role: UserRole | None = None
+    skills: list[Skill] | None = Field(None, max_length=50)
+    is_active: bool | None = None
 
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Annotated[str, BeforeValidator(str)]
+    email: str
+    username: str
+    full_name: str | None
+    role: UserRole
+    skills: list[str]
+    is_active: bool
+    created_at: datetime
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
