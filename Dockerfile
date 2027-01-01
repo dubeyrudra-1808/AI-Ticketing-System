@@ -1,19 +1,18 @@
-# Base Python image
-FROM python:3.11-slim
+FROM python:3.12-slim
 
-# Set work directory
-WORKDIR /app
+WORKDIR /srv
 
-# Copy and install dependencies
 COPY requirements.txt .
-
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy entire app
-COPY . .
+COPY app/ app/
 
-# Expose FastAPI default port
+RUN useradd --system app
+USER app
+
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s \
+    CMD python -c "import os, urllib.request as r; r.urlopen('http://127.0.0.1:' + os.getenv('PORT', '8000') + '/health', timeout=4)"
 
-# Command to run FastAPI app
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Render sets PORT. exec: uvicorn must get the stop signal itself, or the worker is killed in the middle of a ticket.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

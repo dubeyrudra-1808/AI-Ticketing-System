@@ -1,57 +1,73 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../services/api';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { ErrorState } from '../components/ErrorState'
+import api from '../services/api'
+import { useNotification } from './NotificationContext'
 
-const AuthContext = createContext(null);
+const AuthContext = createContext(null)
 
-export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null);
-    const [token, setToken] = useState(() => localStorage.getItem('authToken'));
-    const [isAuthLoading, setIsAuthLoading] = useState(true);
+export function AuthProvider({ children }) {
+  const notify = useNotification()
+  const [session, setSession] = useState({ state: 'loading' })
+  const [slow, setSlow] = useState(false)
 
-    useEffect(() => {
-        if (token) {
-            api.setToken(token);
-            api.request('/api/auth/me')
-                .then(userData => setUser(userData))
-                .catch(() => {
-                    localStorage.removeItem('authToken');
-                    api.setToken(null);
-                    setUser(null);
-                })
-                .finally(() => setIsAuthLoading(false));
-        } else {
-            setIsAuthLoading(false);
-        }
-    }, [token]);
+  const start = useCallback(async () => {
+    setSession({ state: 'loading' })
+    setSlow(false)
+    const timer = setTimeout(() => setSlow(true), 4000)
+    try {
+      const me = api.hasToken()
+        ? api.me().catch((error) => {
+            if (error.status === 401) return null
+            throw error
+          })
+        : null
+      const [config, user] = await Promise.all([api.config(), me])
+      setSession({ state: 'ready', config, user, loggedOut: false })
+    } catch (error) {
+      setSession({ state: 'failed', error })
+    } finally {
+      clearTimeout(timer)
+    }
+  }, [])
 
-    const login = async (email, password) => {
-        const data = await api.login(email, password);
-        localStorage.setItem('authToken', data.access_token);
-        setToken(data.access_token);
-        api.setToken(data.access_token);
-        const userData = await api.request('/api/auth/me');
-        setUser(userData);
-    };
+  useEffect(() => {
+    api.onExpired(() => {
+      setSession((old) => ({ ...old, user: null }))
+      notify('Your session has expired. Log in again to continue where you were.', 'error')
+    })
+    start()
+  }, [start, notify])
 
-    const signup = async (fullName, username, email, password) => {
-        const data = await api.signup(fullName, username, email, password);
-        localStorage.setItem('authToken', data.access_token);
-        setToken(data.access_token);
-        api.setToken(data.access_token);
-        const userData = await api.request('/api/auth/me');
-        setUser(userData);
-    };
+  if (session.state === 'loading') {
+    return (
+      <main className="grid min-h-screen place-content-center p-6 text-center text-ink2" role="status">
+        {slow ? 'The server is starting. On a free host this can take up to a minute.' : 'Loading…'}
+      </main>
+    )
+  }
+  if (session.state === 'failed') {
+    return (
+      <main className="mx-auto grid min-h-screen max-w-md place-content-center p-6">
+        <ErrorState error={session.error} onRetry={start} />
+      </main>
+    )
+  }
 
-    const logout = () => {
-        setUser(null);
-        setToken(null);
-        api.setToken(null);
-        localStorage.removeItem('authToken');
-    };
+  const signIn = ({ access_token: token, user }) => {
+    api.setToken(token)
+    setSession((old) => ({ ...old, user, loggedOut: false }))
+  }
+  const logout = () => {
+    api.setToken(null)
+    sessionStorage.clear()
+    setSession((old) => ({ ...old, user: null, loggedOut: true }))
+  }
 
-    const value = { user, token, login, signup, logout, isAuthLoading };
+  const { user, config, loggedOut } = session
+  const isStaff = user !== null && user.role !== 'user'
+  return (
+    <AuthContext.Provider value={{ user, isStaff, config, loggedOut, signIn, logout }}>{children}</AuthContext.Provider>
+  )
+}
 
-    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-};
-
-export const useAuth = () => useContext(AuthContext);
+export const useAuth = () => useContext(AuthContext)
