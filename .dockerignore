@@ -1,0 +1,6 @@
+# Allowlist: only what is named here reaches the build, so .env, .git and any new file stay out of the image.
+*
+!app
+!requirements.txt
+**/.env*
+**/__pycache__
