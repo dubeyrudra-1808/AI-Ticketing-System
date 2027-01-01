@@ -9,12 +9,13 @@ __pycache__/
 
 # Virtual environment
 venv/
-.env/
-*.env
+.venv/
 
-# Environment config
-.env.local
-.env.*.local
+# Environment config: secrets
+.env
+.env.*
+*.env
+!.env.example
 
 # VSCode settings
 .vscode/
@@ -33,9 +34,12 @@ Thumbs.db
 .mypy_cache/
 .pyright/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
 .cache/
-pytest_cache/
+.pytest_cache/
+.ruff_cache/
 
 # Uvicorn reload files
 *.pid
@@ -75,3 +79,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright
+playwright-report
+test-results

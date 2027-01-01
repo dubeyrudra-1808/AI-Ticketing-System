@@ -1,69 +1,69 @@
-import React, { useState } from 'react';
-import { User, Mail, Lock } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { ErrorState } from '../components/ErrorState'
+import { useAuth } from '../context/AuthContext'
+import GuestLayout from '../layouts/GuestLayout'
+import { useBusy } from '../lib/hooks'
+import api from '../services/api'
 
-const SignupPage = ({ navigate }) => {
-    const [fullName, setFullName] = useState('');
-    const [username, setUsername] = useState('');
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [error, setError] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
-    const { signup } = useAuth();
+export default function SignupPage() {
+  const { signIn } = useAuth()
+  const { state } = useLocation()
+  const [error, setError] = useState(null)
+  const [busy, run] = useBusy()
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setError('');
-        setIsLoading(true);
-        try {
-            await signup(fullName, username, email, password);
-        } catch (err) {
-            setError(err.message);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  const submit = (event) => {
+    event.preventDefault()
+    const fields = Object.fromEntries(new FormData(event.target))
+    run(async () => {
+      setError(null)
+      try {
+        signIn(await api.signup(fields))
+      } catch (failure) {
+        setError(failure)
+      }
+    })
+  }
 
-    return (
-        <div className="flex items-center justify-center min-h-screen bg-gray-100">
-            <div className="w-full max-w-md p-8 space-y-6 bg-white rounded-lg shadow-md m-4">
-                <div className="text-center">
-                    <h1 className="text-3xl font-bold text-gray-900">Create an account</h1>
-                    <p className="mt-2 text-sm text-gray-600">Get started with the AI Ticketing System</p>
-                </div>
-                <form className="space-y-4" onSubmit={handleSubmit}>
-                    <div className="relative">
-                        <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
-                        <input type="text" placeholder="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} required className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition" />
-                    </div>
-                    <div className="relative">
-                        <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
-                        <input type="text" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} required className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition" />
-                    </div>
-                    <div className="relative">
-                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
-                        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition" />
-                    </div>
-                    <div className="relative">
-                        <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
-                        <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition" />
-                    </div>
-                    {error && <p className="text-sm text-red-600 text-center">{error}</p>}
-                    <div>
-                        <button type="submit" disabled={isLoading} className="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition disabled:bg-indigo-400">
-                            {isLoading ? 'Creating account...' : 'Sign up'}
-                        </button>
-                    </div>
-                </form>
-                <p className="text-center text-sm text-gray-600">
-                    Already have an account?{' '}
-                    <a href="#" onClick={(e) => { e.preventDefault(); navigate('login'); }} className="font-medium text-indigo-600 hover:text-indigo-500">
-                        Sign in
-                    </a>
-                </p>
-            </div>
-        </div>
-    );
-};
-
-export default SignupPage;
+  return (
+    <GuestLayout title="Sign up">
+      <form onSubmit={submit} className="space-y-4">
+        <h2>Create an account to file tickets and follow them</h2>
+        {error && <ErrorState error={error} />}
+        <label className="block">
+          <span className="label">Full name (optional)</span>
+          <input name="full_name" autoComplete="name" maxLength={100} className="input" />
+        </label>
+        <label className="block">
+          <span className="label">Username</span>
+          <input name="username" autoComplete="nickname" required minLength={3} maxLength={50} className="input" />
+        </label>
+        <label className="block">
+          <span className="label">Email</span>
+          <input name="email" type="email" autoComplete="username" required className="input" />
+        </label>
+        <label className="block">
+          <span className="label">Password (at least 8 characters)</span>
+          <input
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            maxLength={128}
+            className="input"
+          />
+        </label>
+        <button type="submit" disabled={busy} className="btn btn-primary w-full">
+          {busy ? 'Creating your account…' : 'Sign up'}
+        </button>
+        <p className="text-ink2">
+          Already have an account?{' '}
+          <Link to="/login" state={state} className="link">
+            Log in
+          </Link>
+        </p>
+      </form>
+    </GuestLayout>
+  )
+}

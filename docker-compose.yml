@@ -1,0 +1,55 @@
+# docker compose up --build, then open http://localhost:8080
+# Without a .env this is a demo: invented tickets, sign-in without a password. For real use start from .env.example.
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+
+  api:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s # on shutdown the worker gets 25 s to finish its ticket
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      # Fixed on purpose: Compose reads .env, and a MONGODB_URL there may be a real database that demo data must not reach.
+      MONGODB_URL: mongodb://mongo:27017/ai_ticket_system
+      DEMO_MODE: ${DEMO_MODE:-true}
+      # No value = passed on from the shell or .env. Not set there either = the default in app/config.py.
+      SECRET_KEY:
+      GEMINI_API_KEY:
+      GEMINI_MODEL:
+      AUTO_TARGET:
+      MIN_BAND_SAMPLES:
+      AUDIT_RATE:
+      SLA_HOURS:
+      SMTP_HOST:
+      SMTP_PORT:
+      SMTP_USER:
+      SMTP_PASSWORD:
+      FROM_EMAIL:
+      PUBLIC_URL:
+      APP_NAME:
+      ACCESS_TOKEN_EXPIRE_MINUTES:
+
+  web:
+    build: Frontend/frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      # This machine only. Before others use it, put a reverse proxy with TLS in front: passwords travel over this port.
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  mongo-data:
